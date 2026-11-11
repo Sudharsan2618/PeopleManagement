@@ -300,6 +300,9 @@ export default function WhatsAppAdmin() {
   // Distinct prospect tags for the recipient-picker tag filters (loaded lazily).
   const [allTags, setAllTags] = useState<string[]>([])
   const tagsLoadedRef = useRef(false)
+  // Guards against stacking multiple page-1 conversation refetches when several
+  // SSE events for not-yet-loaded chats arrive in quick succession.
+  const convRefetchingRef = useRef(false)
   
   // Media Library State
   const [mediaAssets, setMediaAssets] = useState<any[]>([])
@@ -591,11 +594,42 @@ export default function WhatsAppAdmin() {
         // refetches when the user is on campaigns/submissions/etc.
         if (activeTabRef.current !== "inbox") return
 
-        // Merge page-1 conversations in place (keeps already-loaded pages and
-        // scroll position — does NOT truncate the list back to 20).
-        refreshConversationsList()
+        // Patch the conversation list IN PLACE from the SSE payload instead of
+        // refetching page 1 on every message. That refetch (20 rows, each with
+        // correlated subqueries, fired for every message × every connected
+        // client) was the dominant Neon egress. We fall back to a single,
+        // coalesced page-1 refetch only when the message is for a conversation
+        // that isn't currently loaded (e.g. a brand-new chat that must appear).
+        setConversations(prev => {
+          const idx = prev.findIndex(c => Number(c.id) === Number(data.prospect_id))
+          if (idx === -1) {
+            if (!convRefetchingRef.current) {
+              convRefetchingRef.current = true
+              setTimeout(() => {
+                refreshConversationsList().finally(() => {
+                  convRefetchingRef.current = false
+                })
+              }, 0)
+            }
+            return prev
+          }
+          const updated = {
+            ...prev[idx],
+            last_message: data.body || prev[idx].last_message,
+            last_message_at: data.created_at || prev[idx].last_message_at,
+            last_direction: data.direction || prev[idx].last_direction,
+          }
+          const next = [...prev]
+          next.splice(idx, 1)
+          return [updated, ...next].sort(
+            (a: any, b: any) =>
+              new Date(b.last_message_at || 0).getTime() -
+              new Date(a.last_message_at || 0).getTime()
+          )
+        })
 
-        // Refresh the open chat only if this event is for it.
+        // Refresh the open chat only if this event is for it (now capped to the
+        // most recent ~100 messages server-side).
         if (selectedChatRef.current && Number(selectedChatRef.current.id) === Number(data.prospect_id)) {
           fetchMessages(selectedChatRef.current.id)
         }

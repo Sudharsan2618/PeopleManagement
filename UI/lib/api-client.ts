@@ -426,14 +426,33 @@ function mapBackendStatusToUiStatus(backendStatus: string): string {
   return statusMap[backendStatus] || backendStatus
 }
 
+// In-memory TTL cache for static GET responses. Opt in per call via the
+// `cacheTtlMs` argument — this skips the backend round-trip (and the Neon DB
+// read behind it) for data that changes rarely, e.g. templates / flows /
+// numbers. Never pass cacheTtlMs for dynamic data (conversations, messages…).
+const _getCache = new Map<string, { expires: number; data: any }>()
+
 // Generic API request handler
 async function apiRequest<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  cacheTtlMs?: number,
 ): Promise<T> {
-  // Add cache-busting timestamp for GET requests
+  const isGet = !options.method || options.method === 'GET'
+  const cacheable = isGet && typeof cacheTtlMs === 'number' && cacheTtlMs > 0
+
+  // Serve a fresh static response from memory without hitting the network/DB.
+  if (cacheable) {
+    const cached = _getCache.get(endpoint)
+    if (cached && cached.expires > Date.now()) {
+      return (Array.isArray(cached.data) ? [...cached.data] : cached.data) as T
+    }
+  }
+
   const url = new URL(`${API_BASE_URL}${endpoint}`)
-  if (!options.method || options.method === 'GET') {
+  // Cache-bust only when NOT using our own TTL cache (a unique _t per call would
+  // defeat every cache layer).
+  if (isGet && !cacheable) {
     url.searchParams.set('_t', Date.now().toString())
   }
 
@@ -482,7 +501,11 @@ async function apiRequest<T>(
     throw new Error(`${errorMessage} (${url})`)
   }
 
-  return response.json()
+  const data = await response.json()
+  if (cacheable) {
+    _getCache.set(endpoint, { expires: Date.now() + (cacheTtlMs as number), data })
+  }
+  return data
 }
 
 // Auth API
@@ -888,8 +911,8 @@ export const coursesApi = {
 
 // WhatsApp API
 export const whatsappApi = {
-  getTemplates: () => apiRequest<any[]>("/whatsapp/templates"),
-  getFlows: () => apiRequest<any[]>("/whatsapp/flows"),
+  getTemplates: () => apiRequest<any[]>("/whatsapp/templates", {}, 60_000),
+  getFlows: () => apiRequest<any[]>("/whatsapp/flows", {}, 60_000),
   getCampaigns: (page: number = 1, pageSize: number = 10) => apiRequest<any>(`/whatsapp/campaigns?page=${page}&page_size=${pageSize}`),
   getCampaignDetails: (campaignId: number) => apiRequest<any>(`/whatsapp/campaigns/${campaignId}`),
   getCampaignMessages: (campaignId: number) => apiRequest<any[]>(`/whatsapp/campaigns/${campaignId}/messages`),
@@ -972,7 +995,7 @@ export const whatsappApi = {
   }),
   // Curated quick-send templates (caller-safe)
   getQuickSendTemplates: (includeInactive: boolean = false) =>
-    apiRequest<any[]>(`/whatsapp/quick-send-templates${includeInactive ? "?include_inactive=true" : ""}`),
+    apiRequest<any[]>(`/whatsapp/quick-send-templates${includeInactive ? "?include_inactive=true" : ""}`, {}, 60_000),
   sendQuickTemplate: (prospect_id: number, quick_template_id: number, to?: string) =>
     apiRequest<any>("/whatsapp/send-quick-template", {
       method: "POST",
@@ -1018,7 +1041,7 @@ export const whatsappApi = {
   }),
 
   // Number management
-  getNumbers: () => apiRequest<any[]>("/whatsapp/numbers"),
+  getNumbers: () => apiRequest<any[]>("/whatsapp/numbers", {}, 300_000),
   addNumber: (data: {
     phone_number: string
     display_label?: string
@@ -1052,7 +1075,7 @@ export const whatsappApi = {
 
 // Salesforce API — email via the TATTI CRM Apex "lead-event" bridge
 export const salesforceApi = {
-  getEmailTemplates: () => apiRequest<Array<{ id: string; name: string; subject?: string; folder?: string }>>("/salesforce/email-templates"),
+  getEmailTemplates: () => apiRequest<Array<{ id: string; name: string; subject?: string; folder?: string }>>("/salesforce/email-templates", {}, 300_000),
   getEmailPreview: (prospectId: number, templateId: string) => {
     const params = new URLSearchParams({ prospect_id: String(prospectId), template_id: templateId })
     return apiRequest<{

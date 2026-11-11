@@ -295,58 +295,49 @@ def get_conversations(page: int = Query(1), page_size: int = Query(20),
 
 @router.get("/stream")
 async def sse_stream(request: Request):
-    """Server-Sent Events endpoint to stream real-time message updates."""
-    from database.connection import get_db_connection
+    """Server-Sent Events endpoint for real-time WhatsApp message updates.
+
+    Backed by a single shared poller (services.sse_broadcaster) that reads new
+    rows once per interval and fans them out to every connected client, instead
+    of each connection polling the database on its own. This keeps DB reads —
+    and Neon network-transfer / compute — flat regardless of how many browsers
+    are open, and lets the compute autosuspend once the last client leaves.
+    """
     from fastapi.responses import StreamingResponse
+    from services.sse_broadcaster import broadcaster
     import asyncio
     import json
 
     async def event_generator():
-        last_checked_id = 0
-        
-        # Get the initial latest message ID
+        queue = await broadcaster.subscribe()
         try:
-            with get_db_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT MAX(id) FROM whatsapp_messages")
-                    val = cur.fetchone()[0]
-                    if val is not None:
-                        last_checked_id = val
-        except Exception:
-            pass
-
-        while True:
-            # Check if client disconnected
-            if await request.is_disconnected():
-                break
-
-            # Poll for new messages
-            try:
-                with get_db_connection() as conn:
-                    with conn.cursor() as cur:
-                        cur.execute("SELECT id, prospect_id, direction, body, created_at FROM whatsapp_messages WHERE id > %s ORDER BY id ASC", (last_checked_id,))
-                        rows = cur.fetchall()
-                        for row in rows:
-                            msg_id, prospect_id, direction, body, created_at = row
-                            last_checked_id = max(last_checked_id, msg_id)
-                            data = json.dumps({
-                                "id": msg_id,
-                                "prospect_id": prospect_id,
-                                "direction": direction,
-                                "body": body or "",
-                                "created_at": str(created_at)
-                            })
-                            yield f"event: message\ndata: {data}\n\n"
-            except Exception as e:
-                print(f"SSE Database error: {e}")
-                
-            await asyncio.sleep(2) # check database every 2 seconds
+            # Opening comment so the browser marks the stream as established.
+            yield ": connected\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    # Wake periodically even when idle so we can send a keepalive
+                    # and notice client disconnects.
+                    payload = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                yield f"event: message\ndata: {json.dumps(payload)}\n\n"
+        finally:
+            await broadcaster.unsubscribe(queue)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 @router.get("/messages/{prospect_id}")
-def get_messages(prospect_id: int):
-    """Get message history for a specific prospect."""
+def get_messages(prospect_id: int, limit: int = Query(100, ge=1, le=500)):
+    """Get the most recent `limit` messages for a prospect, oldest-first.
+
+    Bounded on purpose: loading an entire multi-hundred-message thread on every
+    chat open / SSE refresh was a major source of Neon network-transfer (egress).
+    We select the newest `limit` rows, then return them ascending for rendering.
+    The UI can request a larger window (or older pages) when a user scrolls up.
+    """
     try:
         from database.connection import get_db_connection
         from psycopg2.extras import RealDictCursor
@@ -354,10 +345,14 @@ def get_messages(prospect_id: int):
             cur = conn.cursor(cursor_factory=RealDictCursor)
             try:
                 cur.execute("""
-                    SELECT * FROM whatsapp_messages 
-                    WHERE prospect_id = %s 
-                    ORDER BY created_at ASC
-                """, (prospect_id,))
+                    SELECT * FROM (
+                        SELECT * FROM whatsapp_messages
+                        WHERE prospect_id = %s
+                        ORDER BY created_at DESC, id DESC
+                        LIMIT %s
+                    ) recent
+                    ORDER BY created_at ASC, id ASC
+                """, (prospect_id, limit))
                 results = cur.fetchall()
                 return results
             finally:
