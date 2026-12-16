@@ -1,0 +1,14 @@
+node_modules/
+.env
+downloads/*
+!downloads/.gitkeep
+processed/*
+!processed/.gitkeep
+logs/*
+!logs/.gitkeep
+private.key
+*.pem
+*.pfx
+jwt-auth/keys/private.key
+jwt-auth/keys/*.pfx
+salesforce.crt

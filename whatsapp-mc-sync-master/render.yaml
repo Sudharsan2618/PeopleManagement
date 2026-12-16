@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: whatsapp-mc-sync
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: SYNC_ON_START
+        value: "true"
+      - key: SYNC_INTERVAL_MS
+        value: "900000"
+      - key: SF_LOGIN_URL
+        value: https://login.salesforce.com
+      - key: SF_AUDIENCE
+        value: https://login.salesforce.com
+      - key: MC_SFTP_PORT
+        value: "22"
+      - key: MC_SFTP_REMOTE_DIR
+        value: /Import
+      - key: SF_CLIENT_ID
+        sync: false
+      - key: SF_USERNAME
+        sync: false
+      - key: SF_PRIVATE_KEY
+        sync: false
+      - key: MC_SFTP_HOST
+        sync: false
+      - key: MC_SFTP_USERNAME
+        sync: false
+      - key: MC_SFTP_PASSWORD
+        sync: false
+      - key: SYNC_TRIGGER_SECRET
+        sync: false
+      - key: SF_TLS_INSECURE
+        value: "false"
