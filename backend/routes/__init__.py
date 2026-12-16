@@ -14,4 +14,5 @@ from . import whatsapp_routes
 from . import dashboard_routes
 from . import conversion_routes
 from . import salesforce_routes
+from . import salesforce_sync_routes
 from . import calls_routes

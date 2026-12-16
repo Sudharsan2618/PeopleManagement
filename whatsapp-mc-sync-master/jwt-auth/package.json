@@ -1,0 +1,7 @@
+{
+  "name": "jwt-auth",
+  "version": "1.0.0",
+  "private": true,
+  "main": "src/salesforceAuth.js",
+  "description": "Salesforce JWT auth helpers for WhatsApp MC Sync"
+}

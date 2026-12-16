@@ -1,0 +1,26 @@
+{
+  "name": "whatsapp-mc-sync",
+  "version": "1.0.0",
+  "description": "Marketing Cloud WhatsApp inbound sync into Salesforce Chats",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/server.js",
+    "sync": "node src/syncService.js",
+    "generate-keys": "node jwt-auth/src/generateKeys.js",
+    "test:jwt": "node jwt-auth/src/testJwtAuth.js",
+    "test:sftp": "node src/testSftp.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.1",
+    "axios": "^1.21.1",
+    "csv-parse": "^7.0.3",
+    "dotenv": "^18.0.10",
+    "jsonwebtoken": "^9.0.3",
+    "selfsigned": "^5.5.0",
+    "ssh2-sftp-client": "^12.1.1"
+  }
+}

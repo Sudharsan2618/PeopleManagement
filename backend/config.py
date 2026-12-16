@@ -65,6 +65,29 @@ class Settings(BaseSettings):
     SALESFORCE_TEMPLATES_URL       : str = ""
     SALESFORCE_TIMEOUT             : float = 30.0
 
+    # ── Salesforce MC → CRM sync (JWT Bearer flow) ───────────────────────────
+    # Used by services/salesforce_sync_service.py (ported whatsapp-mc-sync).
+    # JWT auth: Connected App consumer key + integration user + RSA private key.
+    SF_JWT_CLIENT_ID       : str = ""   # Connected App Consumer Key (iss)
+    SF_USERNAME            : str = ""   # integration user username (sub)
+    SF_JWT_LOGIN_URL       : str = "https://login.salesforce.com"
+    SF_JWT_AUDIENCE        : str = ""   # defaults to SF_JWT_LOGIN_URL when blank
+    SF_JWT_PRIVATE_KEY     : str = ""   # full PEM (hosted secret); \n-escaped ok
+    SF_JWT_PRIVATE_KEY_PATH: str = ""   # or a path to the key file (local runs)
+    SF_TLS_INSECURE        : str = ""   # "true" disables TLS verify (dev only)
+    SF_SYNC_API_VERSION    : str = "v66.0"
+
+    # Marketing Cloud SFTP export drop (WhatsApp tracking ZIPs).
+    MC_SFTP_HOST           : str = ""
+    MC_SFTP_PORT           : int = 22
+    MC_SFTP_USERNAME       : str = ""
+    MC_SFTP_PASSWORD       : str = ""
+    MC_SFTP_REMOTE_DIR     : str = "/Export"
+
+    # Sync guard rails (ms).
+    SYNC_LOCK_MAX_MS       : int = 600000   # clear a stuck lock after 10 min
+    SYNC_TRIGGER_SECRET    : str = ""       # optional shared secret for POST /salesforce/sync
+
     # SMTP email settings for report delivery
     SMTP_HOST          : str = ""
     SMTP_PORT          : int = 587
