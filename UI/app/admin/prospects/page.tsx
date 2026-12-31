@@ -130,6 +130,21 @@ export default function AdminProspectsPage() {
   ]
   const [isProspectDialogOpen, setIsProspectDialogOpen] = useState(false)
   const [editingProspect, setEditingProspect] = useState<any | null>(null)
+  const [isBulkEditOpen, setIsBulkEditOpen] = useState(false)
+  const [isBulkEditing, setIsBulkEditing] = useState(false)
+  const [bulkEditFields, setBulkEditFields] = useState({
+    status: "",
+    course_interest: "",
+    department: "",
+    location: "",
+    sourced_from: "",
+    lead_source: "",
+    lead_type: "",
+    tags: "",
+    comments: "",
+    follow_up_date: "",
+  })
+  const [bulkEditChangedFields, setBulkEditChangedFields] = useState<string[]>([])
   const [prospectFormData, setProspectFormData] = useState({
     name: "",
     mobile: "",
@@ -164,6 +179,7 @@ export default function AdminProspectsPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [isFetching, setIsFetching] = useState(false)
   const [isDownloading, setIsDownloading] = useState(false)
+  const [isSelectingAllFiltered, setIsSelectingAllFiltered] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // Debounce search → the API only fires 350ms after typing stops.
@@ -350,18 +366,48 @@ export default function AdminProspectsPage() {
   }
 
   const handleSelectAll = () => {
-    const currentPageIds = paginatedProspects.map(p => p.id)
-    const allCurrentPageSelected = currentPageIds.every(id => selectedProspectIds.includes(id))
-    
-    if (allCurrentPageSelected) {
-      // All items on current page are selected, so deselect them
-      setSelectedProspectIds(prev => prev.filter(id => !currentPageIds.includes(id)))
-    } else {
-      // Not all items on current page are selected, so add them to existing selection
-      setSelectedProspectIds(prev => {
-        const newIds = currentPageIds.filter(id => !prev.includes(id))
-        return [...prev, ...newIds]
+    const currentPageIds = paginatedProspects.map((prospect) => prospect.id)
+    const allCurrentPageSelected =
+      currentPageIds.length > 0 &&
+      currentPageIds.every((id) => selectedProspectIds.includes(id))
+
+    setSelectedProspectIds((prev) =>
+      allCurrentPageSelected
+        ? prev.filter((id) => !currentPageIds.includes(id))
+        : [...prev, ...currentPageIds.filter((id) => !prev.includes(id))]
+    )
+  }
+
+  const handleSelectAllFiltered = async () => {
+    if (selectedProspectIds.length === total && total > 0) {
+      setSelectedProspectIds([])
+      return
+    }
+
+    try {
+      setIsSelectingAllFiltered(true)
+      const params = buildParams()
+      const { ids } = await prospectsApi.listIds({
+        search: params.search,
+        status: params.status,
+        assignment: params.assignment,
+        assignedTo: params.assignedTo,
+        courseInterest: params.courseInterest,
+        tags: params.tags,
+        startDate: params.startDate,
+        endDate: params.endDate,
+        sortBy: params.sortBy,
+        sortOrder: params.sortOrder,
       })
+      setSelectedProspectIds(ids)
+    } catch (err) {
+      toast({
+        title: "Could not select all filtered prospects",
+        description: err instanceof Error ? err.message : "Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSelectingAllFiltered(false)
     }
   }
 
@@ -530,6 +576,68 @@ export default function AdminProspectsPage() {
     } finally {
       setIsAssigning(false)
     }
+  }
+
+  const openBulkEdit = () => {
+      setBulkEditFields({
+        status: "",
+        course_interest: "",
+        department: "",
+        location: "",
+        sourced_from: "",
+        lead_source: "",
+        lead_type: "",
+        tags: "",
+        comments: "",
+        follow_up_date: "",
+      })
+      setBulkEditChangedFields([])
+      setIsBulkEditOpen(true)
+  }
+
+  const updateBulkEditField = (field: keyof typeof bulkEditFields, value: string) => {
+      setBulkEditFields((prev) => ({ ...prev, [field]: value }))
+      setBulkEditChangedFields((prev) => prev.includes(field) ? prev : [...prev, field])
+  }
+
+  const handleBulkEdit = async () => {
+      if (selectedProspectIds.length === 0 || bulkEditChangedFields.length === 0) return
+
+      const updatedCount = selectedProspectIds.length
+      const dataToSave: Record<string, any> = {}
+      bulkEditChangedFields.forEach((field) => {
+        const value = bulkEditFields[field as keyof typeof bulkEditFields]
+        if (field === "tags" || field === "lead_source" || field === "lead_type") {
+          dataToSave[field] = value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean)
+        } else {
+          dataToSave[field] = value
+        }
+      })
+
+      try {
+        setIsBulkEditing(true)
+        await Promise.all(
+          selectedProspectIds.map((prospectId) => prospectsApi.update(prospectId, dataToSave))
+        )
+        setIsBulkEditOpen(false)
+        setSelectedProspectIds([])
+        await refreshAfterMutation()
+        toast({
+          title: "Prospects updated",
+          description: `Updated ${updatedCount} selected prospect(s).`,
+        })
+      } catch (err) {
+        toast({
+          title: "Bulk edit failed",
+          description: err instanceof Error ? err.message : "Failed to update selected prospects.",
+          variant: "destructive",
+        })
+      } finally {
+        setIsBulkEditing(false)
+      }
   }
 
   const handleBulkUnassign = async () => {
@@ -856,8 +964,23 @@ export default function AdminProspectsPage() {
               >
                 <Download className={cn("h-4 w-4", isDownloading && "animate-pulse")} />
               </Button>
+              <Button
+                variant="outline"
+                onClick={handleSelectAllFiltered}
+                disabled={isSelectingAllFiltered || total === 0}
+              >
+                {isSelectingAllFiltered
+                  ? "Selecting..."
+                  : selectedProspectIds.length === total && total > 0
+                    ? "Clear Selection"
+                    : `Select All Filtered (${total})`}
+              </Button>
               {selectedProspectIds.length > 0 && (
                 <>
+                  <Button variant="outline" onClick={openBulkEdit}>
+                    <Edit className="h-4 w-4 mr-2" />
+                    Edit ({selectedProspectIds.length})
+                  </Button>
                   <Button 
                     className="bg-primary" 
                     onClick={() => setIsAssignDialogOpen(true)}
@@ -900,9 +1023,11 @@ export default function AdminProspectsPage() {
                       className="h-4 w-4 rounded border-gray-300"
                       checked={
                         paginatedProspects.length > 0 &&
-                        paginatedProspects.every(p => selectedProspectIds.includes(p.id))
+                        paginatedProspects.every((p) => selectedProspectIds.includes(p.id))
                       }
                       onChange={handleSelectAll}
+                      disabled={paginatedProspects.length === 0}
+                      title="Select all prospects on this page"
                     />
                   </TableHead>
                   <TableHead className="w-16">ID</TableHead>
@@ -1334,6 +1459,57 @@ export default function AdminProspectsPage() {
               </div>
             </ScrollArea>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Edit Dialog */}
+      <Dialog open={isBulkEditOpen} onOpenChange={setIsBulkEditOpen}>
+        <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Edit {selectedProspectIds.length} Selected Prospects</DialogTitle>
+            <DialogDescription>
+              Only fields you enter will be changed. Leave other fields blank.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            {([
+              ["status", "Status"],
+              ["course_interest", "Course"],
+              ["department", "Department"],
+              ["location", "Location"],
+              ["sourced_from", "Source"],
+              ["lead_source", "Lead Source"],
+              ["lead_type", "Lead Type"],
+              ["tags", "Tags"],
+              ["comments", "Comments"],
+              ["follow_up_date", "Follow-up Date"],
+            ] as const).map(([field, label]) => (
+              <div className="grid grid-cols-4 items-center gap-4" key={field}>
+                <Label htmlFor={`bulk_${field}`} className="text-right">{label}</Label>
+                <Input
+                  id={`bulk_${field}`}
+                  type={field === "follow_up_date" ? "date" : "text"}
+                  value={bulkEditFields[field]}
+                  onChange={(e) => updateBulkEditField(field, e.target.value)}
+                  className="col-span-3"
+                  placeholder={
+                    field === "lead_source" || field === "lead_type" || field === "tags"
+                      ? "Comma-separated values"
+                      : ""
+                  }
+                />
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsBulkEditOpen(false)}>Cancel</Button>
+            <Button
+              onClick={handleBulkEdit}
+              disabled={isBulkEditing || bulkEditChangedFields.length === 0}
+            >
+              {isBulkEditing ? "Updating..." : `Update ${selectedProspectIds.length} Prospects`}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
