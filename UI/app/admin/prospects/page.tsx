@@ -968,12 +968,17 @@ export default function AdminProspectsPage() {
                 variant="outline"
                 onClick={handleSelectAllFiltered}
                 disabled={isSelectingAllFiltered || total === 0}
+                title={
+                  selectedProspectIds.length === total && total > 0
+                    ? "Clear all selected prospects"
+                    : "Select every prospect matching the active filters"
+                }
               >
                 {isSelectingAllFiltered
                   ? "Selecting..."
                   : selectedProspectIds.length === total && total > 0
-                    ? "Clear Selection"
-                    : `Select All Filtered (${total})`}
+                    ? "Clear All"
+                    : `Select All (${total})`}
               </Button>
               {selectedProspectIds.length > 0 && (
                 <>

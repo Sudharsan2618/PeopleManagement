@@ -1,15 +1,8 @@
 import type { Metadata } from 'next'
-import { IBM_Plex_Sans } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { AuthProvider } from '@/lib/auth-context'
 import { Toaster } from '@/components/ui/toaster'
 import './globals.css'
-
-const ibmPlexSans = IBM_Plex_Sans({ 
-  subsets: ["latin"], 
-  weight: ["300", "400", "500", "600"],
-  variable: "--font-ibm-plex" 
-})
 
 export const metadata: Metadata = {
   title: 'TATTI CRM',
@@ -25,7 +18,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className={`${ibmPlexSans.variable} bg-background`}>
+    <html lang="en" className="bg-background">
       <body className="font-sans antialiased">
         <AuthProvider>
             {children}
