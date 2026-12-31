@@ -267,14 +267,22 @@ export default function AdminProspectsPage() {
       prospectsApi.getDistinctStatuses(),
     ])
     setTelecallers(apiUsers.map(adaptApiUserToUiUser))
-    setCourses(apiCourses)
+    setCourses(apiCourses.filter((course) =>
+      course.name?.trim().toLowerCase().replace(/\s+/g, " ") !== "edii wind solar" &&
+      course.name?.trim().toLowerCase().replace(/\s+/g, "") !== "ediiwindsolar"
+    ))
     // Set courses from distinct course interests in prospects
     if (apiCourseInterests.length > 0) {
-      setCourses(apiCourseInterests.map((course, index) => ({
+      setCourses(apiCourseInterests
+        .filter((course) => {
+          const normalized = course.trim().toLowerCase().replace(/\s+/g, "")
+          return normalized !== "ediiwindsolar"
+        })
+        .map((course, index) => ({
         id: index,
         code: course,
         name: course,
-      })))
+        })))
     }
     // Set statuses from distinct statuses in prospects
     if (apiStatuses.length > 0) {
