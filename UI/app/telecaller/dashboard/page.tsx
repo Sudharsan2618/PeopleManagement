@@ -8080,11 +8080,7 @@ export default function TelecallerDashboard() {
       // Deduplicate course names from API (in case duplicate course names exist in DB)
       const courseNames = Array.from(
         new Set<string>(
-          apiCourses
-            .map((c: any) => c.name as string)
-            .filter((name: string) =>
-              name.trim().toLowerCase().replace(/\s+/g, "") !== "ediiwindsolar"
-            )
+          apiCourses.map((c: any) => c.name as string)
         )
       )
 
@@ -8105,9 +8101,6 @@ export default function TelecallerDashboard() {
       const mergedCourses = Array.from(
         new Set([...courseNames, ...Array.from(prospectCourseSet)])
       )
-        .filter((course) =>
-          course.trim().toLowerCase().replace(/\s+/g, "") !== "ediiwindsolar"
-        )
         .sort()
 
       // Post-process merged course names to split concatenated entries like
