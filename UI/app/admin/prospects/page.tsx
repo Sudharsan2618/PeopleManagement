@@ -163,6 +163,7 @@ export default function AdminProspectsPage() {
   const [dynamicStatuses, setDynamicStatuses] = useState<string[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [isFetching, setIsFetching] = useState(false)
+  const [isDownloading, setIsDownloading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // Debounce search → the API only fires 350ms after typing stops.
@@ -364,10 +365,37 @@ export default function AdminProspectsPage() {
     }
   }
 
-  const handleDownloadCSV = () => {
-    const listToExport = selectedProspectIds.length > 0
+  const handleDownloadCSV = async () => {
+    let listToExport = selectedProspectIds.length > 0
       ? prospects.filter((p) => selectedProspectIds.includes(p.id))
-      : paginatedProspects
+      : []
+
+    if (selectedProspectIds.length === 0) {
+      try {
+        setIsDownloading(true)
+        const exportParams = buildParams()
+        exportParams.page = 1
+        exportParams.pageSize = 200
+
+        const firstPage = await prospectsApi.list(exportParams)
+        listToExport = firstPage.items.map(adaptRow)
+
+        const totalPagesToFetch = Math.ceil(firstPage.total / exportParams.pageSize)
+        for (let page = 2; page <= totalPagesToFetch; page++) {
+          const nextPage = await prospectsApi.list({ ...exportParams, page })
+          listToExport.push(...nextPage.items.map(adaptRow))
+        }
+      } catch (err) {
+        toast({
+          title: "Download failed",
+          description: err instanceof Error ? err.message : "Failed to fetch prospects for export.",
+          variant: "destructive",
+        })
+        return
+      } finally {
+        setIsDownloading(false)
+      }
+    }
 
     if (listToExport.length === 0) {
       toast({
@@ -819,8 +847,14 @@ export default function AdminProspectsPage() {
                   setCurrentPage(1)
                 }}
               />
-              <Button variant="outline" size="icon" onClick={handleDownloadCSV} title="Download Prospects CSV">
-                <Download className="h-4 w-4" />
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={handleDownloadCSV}
+                title={isDownloading ? "Preparing prospects download..." : "Download Prospects CSV"}
+                disabled={isDownloading}
+              >
+                <Download className={cn("h-4 w-4", isDownloading && "animate-pulse")} />
               </Button>
               {selectedProspectIds.length > 0 && (
                 <>
